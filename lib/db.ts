@@ -78,22 +78,44 @@ function open(): DatabaseSync {
       created_at    TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
-    CREATE TABLE IF NOT EXISTS votes (
-      voter_id   INTEGER NOT NULL REFERENCES voters(id) ON DELETE CASCADE,
-      week_start TEXT NOT NULL,
-      day        INTEGER NOT NULL CHECK (day BETWEEN 0 AND 4),
-      slot       TEXT NOT NULL CHECK (slot IN ('7-9', '8-10')),
-      PRIMARY KEY (voter_id, week_start, day, slot)
-    );
   `);
+  db.exec(votesTable("votes"));
 
   // Migration: databases created before the "paid" checkbox existed.
   const cols = db.prepare("PRAGMA table_info(session_players)").all() as { name: string }[];
   if (!cols.some((c) => c.name === "paid")) {
     db.exec("ALTER TABLE session_players ADD COLUMN paid INTEGER NOT NULL DEFAULT 0");
   }
+
+  // Migration: votes from before weekend slots only allowed Mon–Fri, 7–9/8–10.
+  // SQLite can't change a CHECK constraint, so rebuild the table.
+  const votesSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'votes'").get() as { sql: string }).sql;
+  if (votesSql.includes("BETWEEN 0 AND 4")) {
+    db.exec("BEGIN");
+    try {
+      db.exec(votesTable("votes_new"));
+      db.exec("INSERT INTO votes_new (voter_id, week_start, day, slot) SELECT voter_id, week_start, day, slot FROM votes");
+      db.exec("DROP TABLE votes");
+      db.exec("ALTER TABLE votes_new RENAME TO votes");
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
   return db;
 }
+
+/** day: 0 = Monday … 6 = Sunday. Keep the slot list in step with SLOTS in lib/dates.ts. */
+const votesTable = (name: string) => `
+  CREATE TABLE IF NOT EXISTS ${name} (
+    voter_id   INTEGER NOT NULL REFERENCES voters(id) ON DELETE CASCADE,
+    week_start TEXT NOT NULL,
+    day        INTEGER NOT NULL CHECK (day BETWEEN 0 AND 6),
+    slot       TEXT NOT NULL CHECK (slot IN ('10-12', '12-2', '2-4', '4-6', '7-9', '8-10')),
+    PRIMARY KEY (voter_id, week_start, day, slot)
+  );
+`;
 
 // Opened lazily (build workers import this module in parallel) and reused
 // across hot reloads in dev.

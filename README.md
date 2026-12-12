@@ -6,7 +6,7 @@ Vote on court times, log court bookings, and keep track of who owes whom. Built 
 
 ## Features
 
-- **Court vote** (`/vote`): a when2meet-style poll for Mon–Fri, 7–9 pm or 8–10 pm. Anyone can vote by signing in with just a name and an optional password; no account is needed. Slots are coloured from blue to lime as more people pick them.
+- **Court vote** (`/vote`): a when2meet-style poll for weekdays (7–9 pm or 8–10 pm) and weekends (2-hour slots starting 10 am, 12 pm, 2 pm, 4 pm or 7 pm). Anyone can vote by signing in with just a name and an optional password; no account is needed. Slots are coloured from blue to lime as more people pick them.
 - **Court log checklist**: like the old spreadsheet. Each session has a *Played* and a *Paid* checkbox per person, and a **Total owed** row adds up each person's unpaid shares. Ticking *Paid* counts as paying that share back to the host (whoever booked).
 - **Money owed**, **Settle up** (the fewest payments that clear every balance) and **payment history**.
 - **Accounts**:

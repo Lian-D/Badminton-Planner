@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { db } from "@/lib/db";
 import { CacheKeys, invalidate } from "@/lib/cache";
 import { queueVoteNotification } from "@/lib/discord";
-import { isIsoDate, mondayOf, SLOTS } from "@/lib/dates";
+import { DAYS, isIsoDate, mondayOf, slotsFor } from "@/lib/dates";
 import { checkPassword, getCurrentVoter, hashPassword, newToken, VOTER_COOKIE } from "@/lib/voters";
 
 /** `name` is echoed back so the form can keep it after an error. */
@@ -61,8 +61,8 @@ export async function toggleVote(week: string, day: number, slot: string, on: bo
   const voter = await getCurrentVoter();
   if (!voter) return { error: "Sign in to vote." };
   if (!isIsoDate(week) || mondayOf(week) !== week) return { error: "Bad week." };
-  if (!Number.isInteger(day) || day < 0 || day > 4) return { error: "Bad day." };
-  if (!SLOTS.some((s) => s.id === slot)) return { error: "Bad slot." };
+  if (!Number.isInteger(day) || day < 0 || day >= DAYS.length) return { error: "Bad day." };
+  if (!slotsFor(day).some((s) => s.id === slot)) return { error: "Bad slot." };
 
   if (on) {
     db.prepare(

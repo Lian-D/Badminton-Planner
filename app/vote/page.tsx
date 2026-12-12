@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { addDays, DAYS, isIsoDate, localToday, mondayOf, shortDate, SLOTS, votingWeek } from "@/lib/dates";
+import { addDays, DAYS, isIsoDate, localToday, mondayOf, slotsFor, votingWeek, weekRange } from "@/lib/dates";
 import { getCurrentVoter, getVotes } from "@/lib/voters";
 import { SignInPanel } from "@/components/SignInPanel";
-import { VoteGrid } from "@/components/VoteGrid";
+import { VoteGrid, VoteLegend } from "@/components/VoteGrid";
 import { Card, Empty } from "@/components/ui";
 
 export default function VotePage({ searchParams }: PageProps<"/vote">) {
@@ -25,7 +25,7 @@ async function Vote({ searchParams }: Pick<PageProps<"/vote">, "searchParams">) 
   const voters = [...new Map(votes.map((v) => [v.voterId, v.name])).values()];
 
   const ranked = DAYS.flatMap((day, d) =>
-    SLOTS.map((s) => ({
+    slotsFor(d).map((s) => ({
       label: `${day} ${s.label}`,
       people: votes.filter((v) => v.day === d && v.slot === s.id).map((v) => v.name),
     })),
@@ -36,8 +36,31 @@ async function Vote({ searchParams }: Pick<PageProps<"/vote">, "searchParams">) 
 
   const weekLink = (w: string) => (w === current ? "/vote" : `/vote?week=${w}`);
 
+  const bestOptions = (
+    <Card title="Best options">
+      {ranked.length === 0 ? (
+        <Empty>No votes yet for this week.</Empty>
+      ) : (
+        <ol className="grouped">
+          {ranked.map((r, i) => (
+            <li key={r.label} className="flex items-center gap-3 px-3.5 py-3">
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full font-rounded text-lg font-semibold ${i === 0 ? "bg-volt text-ink" : "bg-cobalt/20 text-cobalt-soft"}`}>{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-[17px] font-semibold tracking-[-0.02em]">{r.label}</span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-volt">{r.people.length} in</span>
+                </div>
+                <div className="mt-0.5 truncate text-[13px] text-[rgb(235_235_245/0.6)]">{r.people.join(", ")}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Card>
+  );
+
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[1fr_360px]">
+    <div className="space-y-6">
       <Card
         title="When should we book courts?"
         subtitle={`${voters.length} ${voters.length === 1 ? "person has" : "people have"} voted this week`}
@@ -45,41 +68,33 @@ async function Vote({ searchParams }: Pick<PageProps<"/vote">, "searchParams">) 
           <div className="ring-pill flex items-center gap-1 p-1 text-sm">
             <Link href={weekLink(addDays(week, -7))} className="ring-pill grid h-9 w-9 place-items-center text-lg hover:bg-white/10" aria-label="Previous week">‹</Link>
             <span className="whitespace-nowrap px-2 font-semibold tabular-nums">
-              {shortDate(week)} – {shortDate(addDays(week, 4))}
+              {weekRange(week)}
             </span>
             <Link href={weekLink(addDays(week, 7))} className="ring-pill grid h-9 w-9 place-items-center text-lg hover:bg-white/10" aria-label="Next week">›</Link>
           </div>
         }
       >
-        <VoteGrid key={week} week={week} today={localToday()} votes={votes} me={me} />
-        {week !== current && (
-          <Link href="/vote" className="ring-pill mt-4 inline-block px-4 py-2 text-sm font-medium text-cobalt-soft hover:bg-white/8">Back to this week →</Link>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <VoteLegend signedIn={!!me} />
+          {week !== current && (
+            <Link href="/vote" className="ring-pill inline-block px-4 py-2 text-sm font-medium text-cobalt-soft hover:bg-white/8">Back to this week →</Link>
+          )}
+        </div>
       </Card>
 
-      <div className="space-y-6">
-        <SignInPanel me={me} />
-        <Card title="Best options">
-          {ranked.length === 0 ? (
-            <Empty>No votes yet for this week.</Empty>
-          ) : (
-            <ol className="grouped">
-              {ranked.map((r, i) => (
-                <li key={r.label} className="flex items-center gap-3 px-3.5 py-3">
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full font-rounded text-lg font-semibold ${i === 0 ? "bg-volt text-ink" : "bg-cobalt/20 text-cobalt-soft"}`}>{i + 1}</span>
-                  <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-[17px] font-semibold tracking-[-0.02em]">{r.label}</span>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums text-volt">{r.people.length} in</span>
-                  </div>
-                  <div className="mt-0.5 truncate text-[13px] text-[rgb(235_235_245/0.6)]">{r.people.join(", ")}</div>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Card>
-      </div>
+      <VoteGrid
+        key={week}
+        week={week}
+        today={localToday()}
+        votes={votes}
+        me={me}
+        side={
+          <>
+            <SignInPanel me={me} />
+            {bestOptions}
+          </>
+        }
+      />
     </div>
   );
 }

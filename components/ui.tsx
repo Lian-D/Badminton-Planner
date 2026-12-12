@@ -40,17 +40,17 @@ export function Field({ label, children, className = "" }: { label: string; chil
 }
 
 /** Profile picture generated from a hash of the name (see app/avatar/[seed]/route.ts). */
-export function Avatar({ name, size = "md", light = false }: { name: string; size?: "xs" | "sm" | "md" | "lg"; light?: boolean }) {
-  const dims = { xs: "h-4 w-4", sm: "h-8 w-8", md: "h-11 w-11", lg: "h-14 w-14" }[size];
+/** `stack` is for overlapping rows of faces: a thin dark ring separates neighbours. */
+export function Avatar({ name, size = "md", light = false }: { name: string; size?: "xs" | "stack" | "sm" | "md" | "lg"; light?: boolean }) {
+  const dims = { xs: "h-4 w-4", stack: "h-6 w-6", sm: "h-8 w-8", md: "h-11 w-11", lg: "h-14 w-14" }[size];
+  const ring = size === "xs" ? "" : size === "stack" ? "ring-2 ring-[rgb(21_24_31)]" : `ring-4 ${light ? "ring-white/15" : "ring-cobalt/15"}`;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- tiny cached SVG, no optimisation needed
     <img
       src={`/avatar/${encodeURIComponent(name.trim().toLowerCase())}`}
       alt=""
       loading="lazy"
-      className={`shrink-0 rounded-full bg-white/10 object-cover ${size === "xs" ? "" : "ring-4"} ${dims} ${
-        light ? "ring-white/15" : "ring-cobalt/15"
-      }`}
+      className={`shrink-0 rounded-full bg-white/10 object-cover ${ring} ${dims}`}
     />
   );
 }

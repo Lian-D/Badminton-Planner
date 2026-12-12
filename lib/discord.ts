@@ -1,7 +1,7 @@
 import "server-only";
 import { after } from "next/server";
 import { db } from "./db";
-import { addDays, DAYS, shortDate, SLOTS } from "./dates";
+import { addDays, DAYS, shortDate, slotLabel, SLOTS, weekRange } from "./dates";
 import { getSetting, putSetting, deleteSetting, siteUrl } from "./settings";
 
 /**
@@ -136,10 +136,15 @@ function currentPicks(voterId: number, week: string): Set<string> {
 function describe(key: string, week: string): string {
   const [d, slot] = key.split("|");
   const day = Number(d);
-  return `${DAYS[day].slice(0, 3)} ${shortDate(addDays(week, day))}, ${SLOTS.find((s) => s.id === slot)?.label ?? slot}`;
+  return `${DAYS[day].slice(0, 3)} ${shortDate(addDays(week, day))}, ${slotLabel(slot)}`;
 }
 
-const sorted = (keys: Iterable<string>) => [...keys].sort();
+/** Day order, then time order within the day. */
+const keyOrder = (key: string) => {
+  const [d, slot] = key.split("|");
+  return Number(d) * SLOTS.length + SLOTS.findIndex((s) => s.id === slot);
+};
+const sorted = (keys: Iterable<string>) => [...keys].sort((a, b) => keyOrder(a) - keyOrder(b));
 
 /** Pure: the Discord message for one person's change, or null if nothing changed overall. */
 export function voteChangeMessage(name: string, week: string, before: Set<string>, after: Set<string>): DiscordMessage | null {
@@ -147,7 +152,7 @@ export function voteChangeMessage(name: string, week: string, before: Set<string
   const removed = sorted([...before].filter((k) => !after.has(k)));
   if (!added.length && !removed.length) return null;
 
-  const range = `${shortDate(week)} – ${shortDate(addDays(week, 4))}`;
+  const range = weekRange(week);
   const list = (keys: string[], strike = false) =>
     keys.map((k) => (strike ? `• ~~${describe(k, week)}~~` : `• ${describe(k, week)}`)).join("\n");
   const plural = (n: number) => `${n} vote${n === 1 ? "" : "s"}`;

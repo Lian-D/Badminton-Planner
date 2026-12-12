@@ -1,5 +1,5 @@
 import "server-only";
-import { addDays, localToday, shortDate, votingWeek } from "./dates";
+import { localToday, votingWeek, weekRange } from "./dates";
 import { sendNow } from "./discord";
 import { getSetting, putSetting } from "./settings";
 
@@ -15,8 +15,8 @@ export async function checkWeeklyVoteReminder(now = new Date()) {
   const week = votingWeek(localToday());
   if (getSetting("discord_last_vote_week") === week) return;
   const sent = await sendNow("weeklyVote", {
-    title: `🏸 Vote for courts: ${shortDate(week)} – ${shortDate(addDays(week, 4))}`,
-    description: "Mon–Fri, 7–9 pm or 8–10 pm. Tap the slots you can make.",
+    title: `🏸 Vote for courts: ${weekRange(week)}`,
+    description: "Weekdays 7–9 or 8–10 pm; Sat & Sun from 10 am, 12, 2, 4 or 7 pm (2 hours each). Tap the slots you can make.",
     path: `/vote?week=${week}`,
   });
   if (sent) putSetting("discord_last_vote_week", week);
