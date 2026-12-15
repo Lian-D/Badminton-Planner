@@ -70,6 +70,23 @@ Requires Node 22.13 or newer, because it uses the built-in `node:sqlite` module.
 | `PORT`      | 3000 (1263 in Docker) | HTTP port                                   |
 | `TZ`        | system (UTC in Docker) | Timezone for dates and the 9 am weekly reminder |
 | `SITE_URL`  | unset                | Fallback for the site URL setting (links in Discord) |
+| `API_TOKEN` | unset (API off)      | Bearer token for the shares API (24+ characters) |
+
+## Shares API
+
+A small JSON API lets scripts and integrations (a bank-transfer matcher, an assistant, a bot) see who owes what and record payments. It is off unless `API_TOKEN` is set; every request needs `Authorization: Bearer <API_TOKEN>`. With Docker, put `API_TOKEN=...` in a `.env` file next to `docker-compose.yml` (git-ignored).
+
+```bash
+# Players, and every unpaid share (oldest first) with who it's owed to
+curl -H "Authorization: Bearer $API_TOKEN" http://localhost:1263/api/shares
+
+# Record a payment: ticks Annie's oldest unpaid shares owed to Lian that $30 covers
+curl -X POST -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"player": "Annie", "amount_cents": 3000, "actor": "e-Transfer bot"}' \
+  http://localhost:1263/api/shares
+```
+
+`POST` fields: `player` (a player name, case-insensitive), `amount_cents`, `host` (who the shares are owed to, default `Lian`), `actor` (shown on the Discord post, default `API`) and `dry_run` (preview without ticking). It stops at the first share the money can't cover and returns what it ticked, the leftover and what is still owed. Ticking works exactly like the *Paid* checkbox: same update, same Discord "payments" post, and the cached dashboard is cleared.
 
 ## Caching
 
@@ -87,3 +104,4 @@ If Redis is unreachable, the app reads straight from SQLite. Account and login d
 - `lib/voters.ts`, `lib/dates.ts`: voting
 - `app/actions.ts`, `app/vote/actions.ts`, `app/login/actions.ts`, `app/admin/actions.ts`: Server Actions
 - `app/avatar/[seed]/route.ts`: generated profile pictures
+- `app/api/shares/route.ts`: shares API (unpaid shares, record payments)
