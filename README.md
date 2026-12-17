@@ -71,6 +71,8 @@ Requires Node 22.13 or newer, because it uses the built-in `node:sqlite` module.
 | `TZ`        | system (UTC in Docker) | Timezone for dates and the 9 am weekly reminder |
 | `SITE_URL`  | unset                | Fallback for the site URL setting (links in Discord) |
 | `API_TOKEN` | unset (API off)      | Bearer token for the shares API (24+ characters) |
+| `SUMMARY_TOKEN` | unset (summary off) | Read-only bearer token for `GET /api/summary` (24+ characters, must differ from `API_TOKEN`) |
+| `SUMMARY_HOST` | `Lian` | Whose courts the summary counts |
 | `TRANSFERS_REQUIRE_REFERENCE` | unset | `1` makes the shares API refuse payments without a bank `reference` |
 
 ## Shares API
@@ -87,6 +89,8 @@ curl -X POST -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application
        "received_at": "2026-12-16T22:40:00Z", "actor": "e-Transfer bot"}' \
   http://localhost:1263/api/shares
 ```
+`GET /api/summary` (with `Authorization: Bearer <SUMMARY_TOKEN>`) answers a few read-only numbers for a homelab dashboard: unpaid shares and what's owed to the host, the oldest unpaid share, unmatched transfers, the next court and this month's courts, as `{asOf, headline, metrics}`. That token can't use `/api/shares`, and `API_TOKEN` can't read the summary. `GET /api/health` needs no token and says whether the database answers.
+
 
 `POST` fields:
 

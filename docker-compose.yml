@@ -14,6 +14,7 @@ services:
       SITE_URL: ${SITE_URL:-}
       # Bearer token for the /api/shares integration API (list unpaid shares, record payments); unset = API off
       API_TOKEN: ${API_TOKEN:-}
+      SUMMARY_TOKEN: ${SUMMARY_TOKEN:-}
     volumes:
       - app-data:/data # SQLite database lives here
     depends_on:
