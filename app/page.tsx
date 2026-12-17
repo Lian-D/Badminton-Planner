@@ -29,8 +29,8 @@ function SignInPrompt() {
 }
 
 async function Dashboard() {
-  const { players, sessions, payments, today, account } = await getData();
-  const balances = computeBalances(players, sessions, payments);
+  const { players, sessions, payments, credits, today, account } = await getData();
+  const balances = computeBalances(players, sessions, payments, credits);
   const transfers = settleUp(balances);
   const canEdit = !!account;
 

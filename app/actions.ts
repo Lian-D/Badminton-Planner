@@ -6,6 +6,10 @@ import { getAccount } from "@/lib/auth";
 import { CacheKeys, invalidate } from "@/lib/cache";
 import { notify } from "@/lib/discord";
 import { formatMoney, splitCost } from "@/lib/split";
+import { postTicks } from "@/lib/transfer-posts";
+import {
+  applyCredit, applyCreditForSession, assignTransfer as assignTransferTo, atomically, reconcileSession, uncoverShare,
+} from "@/lib/transfers";
 
 export type ActionState = { error?: string; ok?: number } | undefined;
 
@@ -98,6 +102,7 @@ export async function addSession(_: ActionState, form: FormData): Promise<Action
   const playerIds = [...new Set(form.getAll("players").map(Number))].filter(Boolean);
   if (playerIds.length === 0) return { error: "Select at least one player to split with." };
 
+  let sessionId = 0;
   try {
     transaction(() => {
       const { lastInsertRowid } = db
@@ -110,6 +115,7 @@ export async function addSession(_: ActionState, form: FormData): Promise<Action
         "INSERT INTO session_players (session_id, player_id) VALUES (?, ?)",
       );
       for (const pid of playerIds) link.run(lastInsertRowid, pid);
+      sessionId = Number(lastInsertRowid);
     });
   } catch (e) {
     return fail(e);
@@ -124,8 +130,28 @@ export async function addSession(_: ActionState, form: FormData): Promise<Action
     actor: me.username,
     path: "/",
   }));
+  // Players with unused transfer credit pay their new share from it.
+  postTicks(atomically(db, () => applyCreditForSession(db, sessionId)), me.username);
   await changed();
   return { ok: Date.now() };
+}
+
+/**
+ * After a session's cost, host or players change: shares paid by transfers follow the new split
+ * (a difference becomes credit), then credit is applied again where money was freed.
+ */
+function resettle(sessionId: number, actor: string, alsoFor: { playerId: number; hostId: number }[] = []) {
+  const ticked = atomically(db, () => {
+    const pairs = [...reconcileSession(db, sessionId), ...alsoFor];
+    const seen = new Set<string>();
+    return pairs.flatMap((p) => {
+      const key = `${p.playerId}:${p.hostId}`;
+      if (seen.has(key) || p.playerId === p.hostId) return [];
+      seen.add(key);
+      return applyCredit(db, p.playerId, p.hostId).map((t) => ({ ...t, from_credit: true }));
+    });
+  });
+  postTicks(ticked, actor);
 }
 
 /** Admin only: change a logged session's details (who played is edited with the checkboxes). */
@@ -147,13 +173,15 @@ export async function updateSession(_: ActionState, form: FormData): Promise<Act
   } catch (e) {
     return fail(e);
   }
+  resettle(id, me.username);
   await changed();
   return { ok: Date.now() };
 }
 
 /** "Played" checkbox: add or remove a player from a session's split. */
 export async function setAttendance(sessionId: number, playerId: number, on: boolean): Promise<ActionState> {
-  if (!(await signedIn())) return SIGN_IN;
+  const me = await getAccount();
+  if (!me) return SIGN_IN;
   try {
     if (on) {
       db.prepare(
@@ -172,6 +200,8 @@ export async function setAttendance(sessionId: number, playerId: number, on: boo
   } catch (e) {
     return fail(e);
   }
+  const host = (db.prepare("SELECT paid_by AS h FROM sessions WHERE id = ?").get(sessionId) as { h: number } | undefined)?.h;
+  resettle(sessionId, me.username, on && host !== undefined ? [{ playerId, hostId: host }] : []);
   await changed();
   return { ok: Date.now() };
 }
@@ -180,11 +210,16 @@ export async function setAttendance(sessionId: number, playerId: number, on: boo
 export async function setPaid(sessionId: number, playerId: number, on: boolean): Promise<ActionState> {
   const me = await getAccount();
   if (!me) return SIGN_IN;
-  db.prepare("UPDATE session_players SET paid = ? WHERE session_id = ? AND player_id = ?").run(
-    on ? 1 : 0,
-    sessionId,
-    playerId,
-  );
+  transaction(() => {
+    // Unticking a share a transfer paid gives that money back as credit. It isn't re-applied
+    // straight away, or the box would tick itself again.
+    if (!on) uncoverShare(db, sessionId, playerId);
+    db.prepare("UPDATE session_players SET paid = ? WHERE session_id = ? AND player_id = ?").run(
+      on ? 1 : 0,
+      sessionId,
+      playerId,
+    );
+  });
   if (on) {
     notify("payments", () => {
       const s = db.prepare("SELECT date, venue, cost_cents AS cost, paid_by AS host FROM sessions WHERE id = ?").get(sessionId) as
@@ -244,4 +279,15 @@ export async function deletePayment(form: FormData) {
   if (!(await signedIn())) return;
   db.prepare("DELETE FROM payments WHERE id = ?").run(Number(form.get("id")));
   await changed();
+}
+
+/** Admin only: say who sent an unmatched transfer. The payer name is remembered for next time. */
+export async function assignTransfer(_: ActionState, form: FormData): Promise<ActionState> {
+  const me = await getAccount();
+  if (me?.role !== "admin") return { error: "Only admins can assign transfers." };
+  const result = assignTransferTo(db, Number(form.get("transferId")), Number(form.get("playerId")), me.username);
+  if ("error" in result) return result;
+  postTicks(result, me.username);
+  await changed();
+  return { ok: Date.now() };
 }
