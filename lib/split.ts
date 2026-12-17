@@ -49,10 +49,14 @@ export type Balance = {
   sessions: number;
 };
 
+/** Money a player sent a host by transfer that no ticked share uses yet (see lib/transfers.ts). */
+export type Credit = { fromId: number; toId: number; amountCents: number };
+
 export function computeBalances(
   players: Player[],
   sessions: Session[],
   payments: Payment[],
+  credits: Credit[] = [],
 ): Balance[] {
   const map = new Map<number, Balance>(
     players.map((p) => [
@@ -77,7 +81,9 @@ export function computeBalances(
       }
     }
   }
-  for (const p of payments) {
+  // Ticked shares are already counted above; only credit that no share uses yet is added here,
+  // or transfer money would be counted twice.
+  for (const p of [...payments, ...credits]) {
     const from = map.get(p.fromId);
     const to = map.get(p.toId);
     if (from) from.sentCents += p.amountCents;

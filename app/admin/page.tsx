@@ -8,6 +8,8 @@ import { localToday, votingWeek } from "@/lib/dates";
 import { getSetting, siteUrl } from "@/lib/settings";
 import { DISCORD_EVENTS, getDiscordSettings, maskWebhook, type DiscordEvent } from "@/lib/discord";
 import { PlayersPanel } from "@/components/PlayersPanel";
+import { UnmatchedTransfers } from "@/components/UnmatchedTransfers";
+import { unmatchedTransfers } from "@/lib/transfers";
 import { Card } from "@/components/ui";
 import type { Player } from "@/lib/split";
 
@@ -54,6 +56,8 @@ async function Admin() {
       return { ...row, hasPassword: !!row.hasPassword };
     });
 
+  const unmatched = unmatchedTransfers(db);
+
   const discord = getDiscordSettings();
   const events = (Object.keys(DISCORD_EVENTS) as DiscordEvent[]).map((id) => ({
     id,
@@ -64,6 +68,7 @@ async function Admin() {
   return (
     <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[1fr_380px]">
       <div className="min-w-0 space-y-6">
+        <UnmatchedTransfers transfers={unmatched} players={players} />
         <AccountsPanel accounts={accounts} meId={me.id} />
         <VotersPanel voters={voters} />
         <DiscordPanel maskedUrl={discord.url ? maskWebhook(discord.url) : null} events={events} />

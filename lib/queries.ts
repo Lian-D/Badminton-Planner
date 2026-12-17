@@ -1,7 +1,8 @@
 import "server-only";
 import { connection } from "next/server";
 import { db } from "./db";
-import type { Payment, Player, Session } from "./split";
+import type { Credit, Payment, Player, Session } from "./split";
+import { allCredits } from "./transfers";
 import { localToday } from "./dates";
 import { getAccount } from "./auth";
 import { cached, CacheKeys, DATA_TTL } from "./cache";
@@ -12,10 +13,10 @@ const all = <T,>(sql: string) =>
 
 export async function getData() {
   await connection(); // sync SQLite reads must not be prerendered
-  const { players, sessions, payments } = await cached(CacheKeys.costs, DATA_TTL, loadCosts);
+  const { players, sessions, payments, credits = [] } = await cached(CacheKeys.costs, DATA_TTL, loadCosts);
   const today = localToday();
   const account = await getAccount(); // never cached
-  return { players, sessions, payments, today, account };
+  return { players, sessions, payments, credits, today, account };
 }
 
 function loadCosts() {
@@ -48,5 +49,7 @@ function loadCosts() {
        FROM payments ORDER BY date DESC, id DESC`,
   );
 
-  return { players, sessions, payments };
+  const credits: Credit[] = allCredits(db);
+
+  return { players, sessions, payments, credits };
 }

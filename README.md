@@ -71,22 +71,52 @@ Requires Node 22.13 or newer, because it uses the built-in `node:sqlite` module.
 | `TZ`        | system (UTC in Docker) | Timezone for dates and the 9 am weekly reminder |
 | `SITE_URL`  | unset                | Fallback for the site URL setting (links in Discord) |
 | `API_TOKEN` | unset (API off)      | Bearer token for the shares API (24+ characters) |
+| `TRANSFERS_REQUIRE_REFERENCE` | unset | `1` makes the shares API refuse payments without a bank `reference` |
 
 ## Shares API
 
 A small JSON API lets scripts and integrations (a bank-transfer matcher, an assistant, a bot) see who owes what and record payments. It is off unless `API_TOKEN` is set; every request needs `Authorization: Bearer <API_TOKEN>`. With Docker, put `API_TOKEN=...` in a `.env` file next to `docker-compose.yml` (git-ignored).
 
 ```bash
-# Players, and every unpaid share (oldest first) with who it's owed to
+# Players, every unpaid share (oldest first) with who it's owed to, unused credit, unmatched transfers
 curl -H "Authorization: Bearer $API_TOKEN" http://localhost:1263/api/shares
 
-# Record a payment: ticks Annie's oldest unpaid shares owed to Lian that $30 covers
+# Record an e-Transfer: ticks the payer's oldest unpaid shares owed to Lian that their credit covers
 curl -X POST -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
-  -d '{"player": "Annie", "amount_cents": 3000, "actor": "e-Transfer bot"}' \
+  -d '{"reference": "CA1AbCdEfGhI", "payer_name": "QING YUN YAO", "amount_cents": 3000,
+       "received_at": "2026-12-16T22:40:00Z", "actor": "e-Transfer bot"}' \
   http://localhost:1263/api/shares
 ```
 
-`POST` fields: `player` (a player name, case-insensitive), `amount_cents`, `host` (who the shares are owed to, default `Lian`), `actor` (shown on the Discord post, default `API`) and `dry_run` (preview without ticking). It stops at the first share the money can't cover and returns what it ticked, the leftover and what is still owed. Ticking works exactly like the *Paid* checkbox: same update, same Discord "payments" post, and the cached dashboard is cleared.
+`POST` fields:
+
+| Field | Meaning |
+| --- | --- |
+| `reference` | The bank's transfer reference. Makes the call safe to repeat (see below). Optional unless `TRANSFERS_REQUIRE_REFERENCE=1` |
+| `payer_name` | The sender's name as the bank wrote it. Matched to a player: a payer name learned earlier, then an exact player name (no first-name guessing) |
+| `player` | Or name the player directly (case-insensitive) |
+| `amount_cents` | The amount received |
+| `received_at`, `host` (default `Lian`), `actor` (shown on the Discord post, default `API`), `dry_run` (preview, writes nothing) | |
+
+Money is recorded as a transfer and ticks the payer's oldest unpaid shares, oldest share first, while their credit covers each one. Money that can't cover the next share stays as **credit** and is used by their next transfer or their next logged session ("paid from credit" on the Discord post). Credit is worked out from the transfers and the shares they paid, so unticking *Paid* on a share a transfer paid, removing the player from the session, changing its cost or deleting it gives the money back as credit instead of losing it. Balances count unused credit as money already sent.
+
+Repeats and unknown payers:
+
+- Same `reference` again: the first answer comes back with `duplicate: true`; nothing is ticked or posted.
+- Same `reference` with a different amount or payer: `409`.
+- A `payer_name` that matches no player, with a `reference`: saved as an **unmatched transfer** (`202`). Admins assign it on the Admin page; the payer name is remembered, so their next transfer matches by itself.
+
+The answer has `status` (`ticked`, `nothing_owed` or `unmatched`), `ticked`, `credit_cents` (also as `leftover_cents` for older clients) and what is still owed. Ticking works like the *Paid* checkbox: same Discord "payments" post, and the cached dashboard is cleared.
+
+### Tests and migration checks
+
+```bash
+npm test                                            # node --test, against temporary databases
+node scripts/check-migration.ts /tmp/copy.db        # migrate a COPY of a database and compare balances
+node scripts/seed-payer-names.ts <db> pairs.json    # one-off: payer names already known elsewhere
+```
+
+Make the copy with `VACUUM INTO` or SQLite's backup API, not by copying the file: recent writes sit in the WAL file.
 
 ## Caching
 
@@ -96,7 +126,8 @@ If Redis is unreachable, the app reads straight from SQLite. Account and login d
 
 ## Layout
 
-- `lib/db.ts`: SQLite connection, schema and migrations
+- `lib/db.ts`, `lib/schema.ts`: SQLite connection; schema and migrations
+- `lib/transfers.ts`: transfers, credit and payer matching for the shares API
 - `lib/auth.ts`, `lib/passwords.ts`: accounts, login sessions (tokens stored hashed), scrypt password hashing
 - `lib/cache.ts`: optional Redis read-through cache
 - `lib/discord.ts`: webhook settings and delivery
