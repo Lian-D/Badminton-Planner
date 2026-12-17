@@ -1,9 +1,9 @@
+import { connection } from "next/server";
 import { db } from "@/lib/db";
 
 /** GET /api/health: no token, no data. 200 when the database answers, 503 when it doesn't. */
-export const dynamic = "force-dynamic";
-
-export function GET() {
+export async function GET() {
+  await connection(); // answer at request time, never prerendered at build
   try {
     db.prepare("SELECT 1").get();
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
