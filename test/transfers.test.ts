@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Worker } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 import {
-  applyCreditForSession, assignTransfer, creditCents, reconcileSession, recordTransfer, uncoverShare, unmatchedTransfers,
+  applyCreditForSession, assignByReference, assignTransfer, creditCents, reconcileSession, recordTransfer, uncoverShare, unmatchedTransfers,
 } from "../lib/transfers.ts";
 import { addPlayers, addSession, isPaid, netOf, tempDb, totalNet } from "./helpers.ts";
 
@@ -226,4 +226,31 @@ test("reference can be made required; without one an unknown payer is refused, n
   assert.equal(pay(db, { payer_name: "Annie", amount_cents: 1200 }, { requireReference: true }).status, 400);
   assert.equal(pay(db, { payer_name: "Nobody", amount_cents: 1200 }).status, 404);
   assert.equal(pay(db, { player: "Annie", amount_cents: 1200 }).status, 200, "older clients naming the player still work");
+});
+
+test("assign by reference: dry run changes nothing, then it ticks once, repeats are duplicates, another player gets 409", () => {
+  const { db, ids } = setup();
+  const s = addSession(db, "2026-12-01", 2400, ids.Lian, [ids.Annie]);
+  pay(db, { reference: "CAref0020", payer_name: "QING+YUN+YAO", amount_cents: 1200 });
+  const dry = assignByReference(db, { reference: "CAref0020", player: "annie", dry_run: true });
+  assert.equal(dry.status, 200);
+  assert.equal(dry.body.dry_run, true);
+  assert.equal(dry.body.status, "ticked");
+  assert.equal(dry.ticked.length, 0, "no Discord post for a dry run");
+  assert.ok(!isPaid(db, s, ids.Annie));
+  assert.equal(unmatchedTransfers(db).length, 1);
+  const first = assignByReference(db, { reference: "CAref0020", player: "Annie", actor: "Sordin" });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.player, "Annie");
+  assert.equal(first.ticked.length, 1);
+  assert.ok(isPaid(db, s, ids.Annie));
+  const again = assignByReference(db, { reference: "CAref0020", player: "Annie" });
+  assert.equal(again.body.duplicate, true);
+  assert.equal(again.ticked.length, 0);
+  assert.equal(assignByReference(db, { reference: "CAref0020", player: "Walter" }).status, 409);
+  assert.equal(assignByReference(db, { reference: "CAref9999", player: "Annie" }).status, 404);
+  const nobody = assignByReference(db, { reference: "CAref0020", player: "Nobody" });
+  assert.equal(nobody.status, 404);
+  assert.ok(Array.isArray(nobody.body.players));
+  assert.equal(assignByReference(db, { reference: "x", player: "Annie" }).status, 400);
 });

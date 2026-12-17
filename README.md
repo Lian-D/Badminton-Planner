@@ -89,6 +89,8 @@ curl -X POST -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application
        "received_at": "2026-12-16T22:40:00Z", "actor": "e-Transfer bot"}' \
   http://localhost:1263/api/shares
 ```
+`POST /api/transfers/assign` (with `API_TOKEN`) says who sent an unmatched transfer, the same as the admin page picker: `{reference, player, actor?, dry_run?}`. The payer name is remembered for next time and the money ticks the player's oldest unpaid shares. Repeating it answers `duplicate: true`; a transfer already given to someone else gets 409.
+
 `GET /api/summary` (with `Authorization: Bearer <SUMMARY_TOKEN>`) answers a few read-only numbers for a homelab dashboard: unpaid shares and what's owed to the host, the oldest unpaid share, unmatched transfers, the next court and this month's courts, as `{asOf, headline, metrics}`. That token can't use `/api/shares`, and `API_TOKEN` can't read the summary. `GET /api/health` needs no token and says whether the database answers.
 
 
@@ -140,3 +142,4 @@ If Redis is unreachable, the app reads straight from SQLite. Account and login d
 - `app/actions.ts`, `app/vote/actions.ts`, `app/login/actions.ts`, `app/admin/actions.ts`: Server Actions
 - `app/avatar/[seed]/route.ts`: generated profile pictures
 - `app/api/shares/route.ts`: shares API (unpaid shares, record payments)
+- `app/api/transfers/assign/route.ts`: assign an unmatched transfer by its reference

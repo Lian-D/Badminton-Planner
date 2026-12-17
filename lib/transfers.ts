@@ -405,3 +405,42 @@ export function assignTransfer(db: Db, transferId: number, playerId: number, act
     return applyCredit(db, playerId, t.host_id, transferId);
   });
 }
+
+/**
+ * The same as the admin page picker, for /api/transfers/assign: an unmatched transfer, found by its
+ * bank reference, is given to a player by name. Safe to repeat: the same reference and player again
+ * answers duplicate: true and changes nothing; a reference already given to someone else gets 409.
+ */
+export function assignByReference(
+  db: Db,
+  input: { reference?: unknown; player?: unknown; actor?: unknown; dry_run?: unknown },
+): TransferOutcome {
+  const bad = (error: string, status = 400, extra: Row = {}): TransferOutcome => ({ status, body: { error, ...extra }, ticked: [] });
+  const reference = String(input.reference ?? "").trim();
+  const playerName = String(input.player ?? "").trim();
+  const actor = String(input.actor ?? "").trim().slice(0, 60) || "API";
+  const dryRun = input.dry_run === true;
+  if (!REFERENCE.test(reference)) return bad("reference must be 4-40 letters, digits or dashes");
+  if (!playerName) return bad("send player (a planner name)");
+  const t = one<{ id: number; player_id: number | null; host_id: number; amount_cents: number }>(
+    db, "SELECT id, player_id, host_id, amount_cents FROM transfers WHERE reference = ?", reference,
+  );
+  if (!t) return bad(`no transfer with reference ${reference}`, 404);
+  const p = one<{ id: number }>(db, "SELECT id FROM players WHERE name = ? COLLATE NOCASE", playerName);
+  if (!p) {
+    const players = all<{ name: string }>(db, "SELECT name FROM players ORDER BY name").map((r) => r.name);
+    return bad(`no player named "${playerName}"`, 404, { players });
+  }
+  const host = one<{ id: number; name: string }>(db, "SELECT id, name FROM players WHERE id = ?", t.host_id)!;
+  if (t.player_id !== null) {
+    if (t.player_id !== p.id) return bad("this transfer is already assigned to someone else", 409, { reference });
+    return { status: 200, body: { ...summary(db, { transferId: t.id, reference, playerId: p.id, host, amount: t.amount_cents, dryRun, ticked: [] }), duplicate: true }, ticked: [] };
+  }
+  return atomically(db, () => {
+    const r = assignTransfer(db, t.id, p.id, actor);
+    if ("error" in r) return bad(r.error, 409);
+    const body = summary(db, { transferId: t.id, reference, playerId: p.id, host, amount: t.amount_cents, dryRun, ticked: r });
+    if (!dryRun) db.prepare("UPDATE transfers SET result = ? WHERE id = ?").run(JSON.stringify(body), t.id);
+    return { status: 200, body, ticked: dryRun ? [] : r };
+  }, { rollback: dryRun });
+}
