@@ -1,8 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { CacheKeys, invalidate } from "@/lib/cache";
 import { postTicks } from "@/lib/transfer-posts";
 import { allCredits, recordTransfer, unmatchedTransfers, unpaidShares } from "@/lib/transfers";
+import { bearerMatches, unauthorized } from "@/lib/api-auth";
 
 /**
  * Shares API for scripts and integrations (bank-transfer matchers, assistants, bots).
@@ -20,16 +20,8 @@ import { allCredits, recordTransfer, unmatchedTransfers, unpaidShares } from "@/
  *     admin to assign.
  */
 
-function authorized(req: Request): boolean {
-  const token = process.env.API_TOKEN ?? "";
-  if (token.length < 24) return false;
-  const given = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const a = Buffer.from(given);
-  const b = Buffer.from(token);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-const denied = () => Response.json({ error: "unauthorized" }, { status: 401 });
+const authorized = (req: Request) => bearerMatches(req, "API_TOKEN");
+const denied = unauthorized;
 
 export async function GET(req: Request) {
   if (!authorized(req)) return denied();
